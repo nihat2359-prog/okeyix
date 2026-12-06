@@ -6,6 +6,9 @@ import 'package:okeyix/services/game_view_data_source.dart';
 import 'package:okeyix/ui/table_session_score.dart';
 import 'package:okeyix/ui/game_settings_dialog.dart';
 import 'dart:async';
+import 'package:okeyix/services/game_ad_service.dart';
+import 'package:okeyix/services/rewarded_ad_service.dart';
+import 'package:okeyix/ui/game_banner.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:audioplayers/audioplayers.dart' as jo;
@@ -184,6 +187,10 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Start consent/loading after the first frame; never await ads to enter a table.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(GameAdService.instance.preload());
+    });
     _viewData = GameViewDataSource.supabase(_supabase, widget.tableId);
     _game = OkeyGame(
       tableId: widget.tableId,
@@ -1761,6 +1768,15 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
 
       if (!mounted) return;
 
+      if (reviewRoundKey != null) {
+        await GameAdService.instance.onCompletedReturn(
+          reviewRoundKey,
+          canPresent: () => mounted &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+        );
+      }
+      if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LobbyScreen()),
         (route) => false,
@@ -1936,6 +1952,12 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         backgroundColor: Colors.black,
+        bottomNavigationBar: GameAdService.enabled &&
+                RewardedAdService.supported &&
+                GameAdService.bannerUnit.isNotEmpty &&
+                gameBannerFits(MediaQuery.of(context))
+            ? const GameBanner()
+            : null,
         body: SizedBox.expand(
           child: Stack(
             children: [

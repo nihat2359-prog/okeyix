@@ -23,6 +23,17 @@ class RewardedAdService {
   static bool get preview => !supported ||
       (defaultTargetPlatform == TargetPlatform.android ? _android.isEmpty : _ios.isEmpty);
   static Future<void>? _initializing;
+  static bool fullScreenBusy = false;
+  static DateTime? lastFullScreenAt;
+
+  static Future<void> ensureInitialized() async {
+    try {
+      await (_initializing ??= _initialize());
+    } catch (_) {
+      _initializing = null;
+      rethrow;
+    }
+  }
   bool _busy = false;
   String? _pendingAttempt;
   String? _pendingUser;
@@ -80,8 +91,9 @@ class RewardedAdService {
   }
 
   Future<bool> claim({ValueChanged<RewardedAdPhase>? onProgress}) async {
-    if (_busy || !supported || !enabled) return false;
+    if (_busy || fullScreenBusy || !supported || !enabled) return false;
     _busy = true;
+    fullScreenBusy = true;
     final userId = client.auth.currentUser?.id;
     try {
       if (userId == null) throw StateError('Oturumun sona erdi. Yeniden giriş yap.');
@@ -96,7 +108,7 @@ class RewardedAdService {
         return await _waitForCredit(_pendingAttempt!, userId);
       }
       try {
-        await (_initializing ??= _initialize());
+        await ensureInitialized();
       } catch (_) {
         _initializing = null;
         rethrow;
@@ -164,6 +176,7 @@ class RewardedAdService {
           },
         );
         onProgress?.call(RewardedAdPhase.opening);
+        lastFullScreenAt = DateTime.now();
         final showing = ad.show(
           onUserEarnedReward: (_, reward) {
             earned = true;
@@ -200,6 +213,7 @@ class RewardedAdService {
           : 'Bağlantı beklenenden uzun sürdü. Lütfen yeniden dene.');
     } finally {
       _busy = false;
+      fullScreenBusy = false;
     }
   }
 

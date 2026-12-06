@@ -642,6 +642,13 @@ class _LobbyScreenState extends State<LobbyScreen>
   }
 
   Future<void> _offerRewardedVideo() async {
+    // Avoid a second ad prompt immediately after returning through an interstitial.
+    final lastAd = RewardedAdService.lastFullScreenAt;
+    if (RewardedAdService.fullScreenBusy ||
+        (lastAd != null &&
+            DateTime.now().difference(lastAd) < const Duration(minutes: 3))) {
+      return;
+    }
     final uid = supabase.auth.currentUser?.id;
     if (!RewardedAdService.enabled || uid == null ||
         !mounted || ModalRoute.of(context)?.isCurrent != true) return;
