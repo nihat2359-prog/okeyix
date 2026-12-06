@@ -97,6 +97,7 @@ class OkeyGame extends FlameGame with TapDetector implements GameActivityProbeHo
   bool _indicatorBonusInFlight = false;
   bool _indicatorBonusAcceptAnyTileForTest = false;
   VoidCallback? onHudChanged;
+  ValueChanged<int>? onCompletedRound;
   void Function(int amount)? onIndicatorBonusAwarded;
   void Function(bool visible)? onFinishVisibilityChanged;
   DateTime? _turnStartedAt;
@@ -3922,6 +3923,7 @@ class OkeyGame extends FlameGame with TapDetector implements GameActivityProbeHo
         p['user_id'] == userId && p['is_bot'] != true && p['user']?['is_bot'] != true)) {
       return;
     }
+    onCompletedRound?.call(_round);
     unawaited(QualityConversionService.instance.recordCompletedRound(
       tableId: tableId, round: _round));
   }

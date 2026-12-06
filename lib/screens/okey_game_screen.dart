@@ -90,6 +90,7 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
 
   DateTime? _readySince;
   DateTime? _lastFinishAt;
+  String? _completedRoundKey;
 
   int? _mySeatIndex;
   String? _myUserId;
@@ -206,6 +207,11 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
       if (mounted) setState(() {});
     };
     _game.onIndicatorBonusAwarded = _showIndicatorRewardFxBanner;
+    _game.onCompletedRound = (round) {
+      final key = '${widget.tableId}:$round';
+      _completedRoundKey = key;
+      GameAdService.instance.recordCompletedRound(key);
+    };
     _game.onFinishVisibilityChanged = (visible) {
       if (!mounted) return;
       setState(() {
@@ -1742,6 +1748,7 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
     final userId = _myUserId;
     if (userId == null) return;
     _isLeavingTable = true;
+    final completedAdRoundKey = _completedRoundKey;
     final completed = _game.finishView;
     final reviewRoundKey = completed != null && !completed.isSpectator && _lastFinishAt != null
         ? '${widget.tableId}:${_lastFinishAt!.toIso8601String()}' : null;
@@ -1768,9 +1775,9 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
 
       if (!mounted) return;
 
-      if (reviewRoundKey != null) {
+      if (completedAdRoundKey != null) {
         await GameAdService.instance.onCompletedReturn(
-          reviewRoundKey,
+          completedAdRoundKey,
           canPresent: () => mounted &&
               ModalRoute.of(context)?.isCurrent == true &&
               WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
@@ -1902,6 +1909,10 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
   @override
   Widget build(BuildContext context) {
     final finishOverlayOpen = _hideTopHudForFinish;
+    final showBanner = GameAdService.enabled &&
+        RewardedAdService.supported &&
+        GameAdService.bannerUnit.isNotEmpty &&
+        gameBannerFits(MediaQuery.of(context));
 
     if (!_visualReady) {
       return Scaffold(
@@ -1952,13 +1963,8 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         backgroundColor: Colors.black,
-        bottomNavigationBar: GameAdService.enabled &&
-                RewardedAdService.supported &&
-                GameAdService.bannerUnit.isNotEmpty &&
-                gameBannerFits(MediaQuery.of(context))
-            ? const GameBanner()
-            : null,
-        body: SizedBox.expand(
+        bottomNavigationBar: showBanner ? const GameBanner() : null,
+        body: GameTableViewport(enabled: showBanner, child: SizedBox.expand(
           child: Stack(
             children: [
               /// BACKGROUND
@@ -2097,7 +2103,7 @@ class _OkeyGameScreenState extends State<OkeyGameScreen>
               if (finishOverlayOpen) _buildFinishLeaveButton(),
             ],
           ),
-        ),
+        )),
       ),
     );
   }

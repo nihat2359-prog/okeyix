@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'rewarded_ad_service.dart';
+import 'package:okeyix/core/game_ad_pacing.dart';
 
 /// Optional ads must never wait for inventory during navigation.
 class GameAdService {
@@ -45,8 +46,12 @@ class GameAdService {
   InterstitialAd? _ad;
   DateTime? _loadedAt;
   bool _loading = false;
-  int _returns = 0;
-  final Set<String> _completedRounds = {};
+  final pacing = GameAdPacing();
+
+  void recordCompletedRound(String round) {
+    pacing.record(round);
+    unawaited(preload());
+  }
 
   Future<void> preload() async {
     if (!enabled ||
@@ -68,12 +73,14 @@ class GameAdService {
             _loadedAt = DateTime.now();
             _loading = false;
           },
-          onAdFailedToLoad: (_) {
+          onAdFailedToLoad: (error) {
+            debugPrint('INTERSTITIAL_LOAD_FAILED: $error');
             _loading = false;
           },
         ),
       );
-    } catch (_) {
+    } catch (error) {
+      debugPrint('INTERSTITIAL_PRELOAD_FAILED: $error');
       _loading = false;
     }
   }
@@ -84,16 +91,15 @@ class GameAdService {
   }) async {
     if (!enabled ||
         !RewardedAdService.supported ||
-        !_completedRounds.add(round)) {
+        !pacing.eligible(
+          round,
+          DateTime.now(),
+          RewardedAdService.lastFullScreenAt,
+        )) {
       return;
     }
-    _returns++;
     final now = DateTime.now();
-    final last = RewardedAdService.lastFullScreenAt;
-    if (_returns.isOdd ||
-        (last != null && now.difference(last) < const Duration(minutes: 3)) ||
-        RewardedAdService.fullScreenBusy ||
-        !canPresent()) {
+    if (RewardedAdService.fullScreenBusy || !canPresent()) {
       return;
     }
     final ad = _ad;
@@ -119,10 +125,14 @@ class GameAdService {
 
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (_) {
+        pacing.didShow();
         RewardedAdService.lastFullScreenAt = DateTime.now();
       },
       onAdDismissedFullScreenContent: (_) => finish(),
-      onAdFailedToShowFullScreenContent: (_, _) => finish(),
+      onAdFailedToShowFullScreenContent: (_, error) {
+        debugPrint('INTERSTITIAL_SHOW_FAILED: $error');
+        finish();
+      },
     );
     try {
       await ad.show();
