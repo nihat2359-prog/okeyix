@@ -7,7 +7,7 @@ void main() {
   test('landscape phones have room for a fixed banner', () {
     expect(gameBannerFits(const MediaQueryData(size: Size(640, 360))), isTrue);
     expect(gameBannerFits(const MediaQueryData(size: Size(812, 375))), isTrue);
-    expect(gameBannerFits(const MediaQueryData(size: Size(568, 320))), isFalse);
+    expect(gameBannerFits(const MediaQueryData(size: Size(568, 300))), isFalse);
     expect(
       gameBannerFits(
         const MediaQueryData(
@@ -60,18 +60,9 @@ void main() {
               padding: const EdgeInsets.fromLTRB(44, 0, 44, 21),
             ),
             child: Scaffold(
-              bottomNavigationBar: const SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: 58,
-                  child: Center(
-                    child: SizedBox(
-                      key: ValueKey('ad'),
-                      width: 320,
-                      height: 50,
-                    ),
-                  ),
-                ),
+              bottomNavigationBar: GameBannerStrip(
+                size: Size(size.width, 32),
+                child: const SizedBox(key: ValueKey('ad')),
               ),
               body: GameTableViewport(
                 child: Stack(
@@ -108,7 +99,12 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       final ad = tester.getRect(find.byKey(const ValueKey('ad')));
-      expect(ad.size, const Size(320, 50));
+      expect(ad.size, Size(size.width, 32));
+      expect(ad.top, size.height - 53);
+      expect(
+        tester.getSize(find.byType(GameTableViewport)).height,
+        size.height - 53,
+      );
       for (final key in ['action', 'exit']) {
         final control = tester.getRect(find.byKey(ValueKey(key)));
         expect(control.top, greaterThanOrEqualTo(0));

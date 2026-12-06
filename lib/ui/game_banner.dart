@@ -8,11 +8,11 @@ import 'package:okeyix/services/rewarded_ad_service.dart';
 bool gameBannerFits(MediaQueryData media) =>
     media.orientation == Orientation.landscape &&
     media.size.width - media.padding.horizontal >= 320 &&
-    media.size.height - media.padding.vertical - 58 >= 280 &&
+    media.size.height - media.padding.vertical - 32 >= 280 &&
     media.viewInsets.bottom == 0;
 
 /// Give the table/HUD a shared coordinate system on short landscape phones.
-/// The native ad stays outside this transform at its required 320x50 size.
+/// The native ad stays outside this transform at its SDK-reported size.
 class GameTableViewport extends StatelessWidget {
   const GameTableViewport({
     super.key,
@@ -52,7 +52,26 @@ class GameTableViewport extends StatelessWidget {
   );
 }
 
-/// Fixed space avoids moving the rack when an ad loads or refreshes.
+/// Reserve only the native landscape banner height and the home indicator.
+class GameBannerStrip extends StatelessWidget {
+  const GameBannerStrip({super.key, required this.size, required this.child});
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    left: false,
+    right: false,
+    child: SizedBox(
+      height: size.height,
+      child: Center(
+        child: SizedBox.fromSize(size: size, child: child),
+      ),
+    ),
+  );
+}
+
 class GameBanner extends StatefulWidget {
   const GameBanner({super.key});
   @override
@@ -62,6 +81,7 @@ class GameBanner extends StatefulWidget {
 class _GameBannerState extends State<GameBanner> {
   BannerAd? _ad;
   bool _loaded = false;
+  Size _size = const Size(320, 32);
   Timer? _retry;
   int _attempts = 0;
   @override
@@ -77,11 +97,39 @@ class _GameBannerState extends State<GameBanner> {
       if (!mounted) return;
       final ad = BannerAd(
         adUnitId: GameAdService.bannerUnit,
-        size: AdSize.banner,
+        // The existing native SDK supports a 32pt landscape smart banner.
+        // Anchored adaptive banners have a 50pt minimum on these SDK versions.
+        // ignore: deprecated_member_use
+        size: SmartBannerAdSize(Orientation.landscape),
         request: const AdRequest(),
         listener: BannerAdListener(
-          onAdLoaded: (ad) {
-            if (mounted) setState(() => _loaded = true);
+          onAdLoaded: (ad) async {
+            try {
+              final actual = await (ad as BannerAd).getPlatformAdSize();
+              if (!mounted || !identical(_ad, ad)) return;
+              if (actual == null) {
+                throw StateError('Missing native banner size');
+              }
+              // iOS may return the smart-size sentinel rather than resolved
+              // dimensions: full screen width and 32pt in landscape.
+              final width = actual.width > 0
+                  ? actual.width.toDouble()
+                  : MediaQuery.sizeOf(context).width;
+              final height = actual.height > 0
+                  ? actual.height.toDouble()
+                  : 32.0;
+              setState(() {
+                _size = Size(width, height);
+                _loaded = true;
+              });
+            } catch (error) {
+              debugPrint('BANNER_SIZE_FAILED: $error');
+              if (identical(_ad, ad)) {
+                _ad = null;
+                ad.dispose();
+                _scheduleRetry();
+              }
+            }
           },
           onAdFailedToLoad: (ad, error) {
             debugPrint('BANNER_LOAD_FAILED: $error');
@@ -118,15 +166,10 @@ class _GameBannerState extends State<GameBanner> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: SizedBox(
-      height: 58,
-      child: Center(
-        child: _loaded && _ad != null
-            ? SizedBox(width: 320, height: 50, child: AdWidget(ad: _ad!))
-            : const SizedBox.shrink(),
-      ),
-    ),
+  Widget build(BuildContext context) => GameBannerStrip(
+    size: _size,
+    child: _loaded && _ad != null
+        ? AdWidget(ad: _ad!)
+        : const SizedBox.shrink(),
   );
 }
